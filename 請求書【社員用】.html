@@ -326,7 +326,7 @@ body.stamp-dragging * {
   background: white;
   box-shadow: 0 1px 6px rgba(0,0,0,0.15);
   overflow: hidden;
-  zoom: 0.8; /* 画面表示のみ縮小(印刷時は@media printで1に戻す) */
+  zoom: var(--preview-zoom, 0.8); /* 画面表示のみ縮小。倍率はプレビューの拡大・縮小(script.js)で変わる(印刷時は@media printで戻す) */
 }
 
 .bg-image {
@@ -404,7 +404,7 @@ body.stamp-dragging * {
 }
 
 .orient-portrait .invoice-page {
-  zoom: 0.7; /* 画面表示のみ縮小 */
+  zoom: var(--preview-zoom, 0.7); /* 画面表示のみ縮小(プレビューの拡大・縮小で変わる) */
 }
 
 @media print {
@@ -662,6 +662,44 @@ body.staff-app .satei-table {
   font-size: 12px;
   color: #6b7280;
 }
+
+/* ===== プレビューの拡大・縮小(画面だけ。印刷には出さない) ===== */
+.preview-zoom {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 13px;
+  width: fit-content;
+}
+.preview-zoom-title {
+  color: #475569;
+  margin-right: 4px;
+}
+.preview-zoom button {
+  padding: 3px 10px;
+  border: 1px solid #64748b;
+  border-radius: 4px;
+  background: #fff;
+  color: #1f2937;
+  cursor: pointer;
+  font-size: 13px;
+}
+.preview-zoom button:hover {
+  background: #eef2f7;
+}
+.zoom-label {
+  min-width: 42px;
+  text-align: center;
+  font-weight: bold;
+}
 </style>
 </head>
 <!-- data-app: vendor = 業者用(雄電社指定請求書) / staff = 社員用(査定欄を記入)。配布用は tools/build_bundle.py が書き換える -->
@@ -851,6 +889,15 @@ body.staff-app .satei-table {
 
   <!-- 請求書プレビュー(実際のPDF用紙画像に転記。印刷対象) -->
   <section class="preview-panel">
+    <!-- プレビューの拡大・縮小(画面だけ。印刷は原寸) -->
+    <div class="preview-zoom no-print">
+      <span class="preview-zoom-title">プレビューの大きさ</span>
+      <button type="button" id="btnZoomOut" title="縮小">－</button>
+      <span id="zoomLabel" class="zoom-label">70%</span>
+      <button type="button" id="btnZoomIn" title="拡大">＋</button>
+      <button type="button" id="btnZoomFit">幅に合わせる</button>
+      <button type="button" id="btnZoomReset">元に戻す</button>
+    </div>
     <div id="printArea" class="invoice-page">
       <img id="bgImage" class="bg-image" src="" alt="">
       <div id="overlayLayer" class="overlay-layer"></div>
@@ -936,7 +983,7 @@ const PORTRAIT_BLOCKS = [
 // バージョンは更新して配布するたびに書き換える(業者用は配布ファイル名の _v1 と同じ、社員用は更新日)
 const APP_INFO = {
   vendor: { title: "雄電社指定請求書", version: "v1", storageKey: "invoiceApp.draft.yudensha" },
-  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.04.3", storageKey: "invoiceApp.draft.staff" }
+  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.04.4", storageKey: "invoiceApp.draft.staff" }
 };
 const APP_MODE = (() => {
   if (document.body.dataset.bundled !== "1") {
@@ -1122,6 +1169,7 @@ function applyOrientationView() {
     : "@media print { @page { size: 257mm 182mm; margin: 0; } }";
   const sel = document.getElementById("orientation");
   if (sel) sel.value = orientation;
+  applyPreviewZoom(); // プレビューの倍率は向きごと
 }
 
 // 向きを切り替える。押印位置は今の向きの位置を退避し、切替先の位置(未調整なら既定値)を入れる
@@ -1275,8 +1323,39 @@ function addOverlayRight(layer, rightXPx, widthPx, yPx, text, extraClass) {
 let measureSpan = null;
 const PX_PER_MM = 96 / 25.4;
 const FIT_MARGIN = 0.97; // 少しだけ余裕を持たせる
-// 帳票を表示・印刷するときの倍率(style.css の zoom と同じ値)。倍率で丸め方が変わるので、両方で測って広いほうを使う
-const RENDER_ZOOMS = { portrait: [1, 0.7], landscape: [0.865, 0.8] };
+// 帳票を表示・印刷するときの倍率。倍率で丸め方が変わるので、印刷の倍率(style.css の @media print の zoom と同じ値)と
+// 今の画面の表示倍率(プレビューの拡大縮小)の両方で測って、広いほうを使う
+const PRINT_ZOOM = { portrait: 1, landscape: 0.865 };
+const renderZooms = () => [PRINT_ZOOM[orientation], previewZoom()];
+
+// ===== プレビューの拡大・縮小(2026-12-04 ユーザー指定) =====
+// 画面のプレビューだけ(印刷は原寸のまま)。倍率は向きごとにこのブラウザに覚える(localStorage。使えなければ覚えない)
+const ZOOM_DEFAULT = { portrait: 0.7, landscape: 0.8 };
+const ZOOM_MIN = 0.4, ZOOM_MAX = 1.5, ZOOM_STEP = 0.1;
+const ZOOM_KEY = "invoiceApp.previewZoom";
+let zoomByOrient = (() => { try { return JSON.parse(localStorage.getItem(ZOOM_KEY)) || {}; } catch (e) { return {}; } })();
+const previewZoom = () => zoomByOrient[orientation] || ZOOM_DEFAULT[orientation];
+
+function applyPreviewZoom() {
+  document.body.style.setProperty("--preview-zoom", previewZoom());
+  const label = document.getElementById("zoomLabel");
+  if (label) label.textContent = Math.round(previewZoom() * 100) + "%";
+}
+
+function setPreviewZoom(z) {
+  zoomByOrient[orientation] = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) * 100) / 100;
+  try { localStorage.setItem(ZOOM_KEY, JSON.stringify(zoomByOrient)); } catch (e) { /* 覚えられなくても表示はできる */ }
+  applyPreviewZoom();
+  renderPreview(); // 文字の幅の測り方が倍率で変わるので、印字を置き直す
+}
+
+// プレビューの欄の幅に合わせる
+function fitPreviewZoom() {
+  const panel = document.querySelector(".preview-panel");
+  const pageWidthPx = (orientation === "portrait" ? 210 : 297) * PX_PER_MM;
+  setPreviewZoom((panel.clientWidth - 16) / pageWidthPx);
+}
+
 function textWidthMm(text, fontMm) {
   if (!measureSpan) {
     measureSpan = document.createElement("span");
@@ -1286,7 +1365,7 @@ function textWidthMm(text, fontMm) {
   }
   measureSpan.textContent = text;
   let w = 0;
-  for (const z of RENDER_ZOOMS[orientation]) {
+  for (const z of renderZooms()) {
     measureSpan.style.fontSize = fontMm * z + "mm";
     w = Math.max(w, measureSpan.getBoundingClientRect().width / PX_PER_MM / z);
   }
@@ -2032,6 +2111,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("btnNew").addEventListener("click", newInvoice);
   document.getElementById("orientation").addEventListener("change", onOrientationChange);
+  // プレビューの拡大・縮小
+  document.getElementById("btnZoomOut").addEventListener("click", () => setPreviewZoom(previewZoom() - ZOOM_STEP));
+  document.getElementById("btnZoomIn").addEventListener("click", () => setPreviewZoom(previewZoom() + ZOOM_STEP));
+  document.getElementById("btnZoomFit").addEventListener("click", fitPreviewZoom);
+  document.getElementById("btnZoomReset").addEventListener("click", () => setPreviewZoom(ZOOM_DEFAULT[orientation]));
+  applyPreviewZoom();
   document.getElementById("btnSave").addEventListener("click", () => {
     saveDraft();
     alert("保存しました。");
