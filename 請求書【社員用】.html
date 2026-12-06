@@ -743,7 +743,7 @@ body.staff-app .satei-table {
     <button id="btnSave">保存</button>
     <button id="btnSaveFile">ファイルに保存</button>
     <!-- 提出: 今は「ファイルに保存」と同じ(将来の形は検討中) -->
-    <button id="btnSubmit" class="vendor-only" title="提出用のファイル(.json)を保存します">提出</button>
+    <button id="btnSubmit" class="vendor-only" title="提出用のファイル(.yinv)を保存します">提出</button>
     <button id="btnOpenFile">ファイルを開く</button>
     <input type="file" id="fileInput" accept=".yinv,.json,application/json" style="display:none">
     <button id="btnPrint">印刷 / PDF出力</button>
@@ -756,8 +756,8 @@ body.staff-app .satei-table {
   </div>
   <!-- 2026-12-07 青・赤の2枚つづりをやめ、青の1枚に(ユーザー指定)。用紙の色の選択はなくし、themeColor は保存データとの互換のため非表示で残す(常に青) -->
   <select id="themeColor" style="display:none"><option value="blue" selected>青</option></select>
-  <p class="hint staff-only">業者から届いた請求書のデータ(.json)を「ファイルを開く」で開き(画面にドラッグ＆ドロップしても開けます)、左の「工事査定欄」「査定内訳」に金額を入れてください。業者が入力した欄は変更できません。「ファイルに保存」で査定を入れたデータを保存でき、「印刷 / PDF出力」で査定入りの請求書を印刷できます。</p>
-  <p class="hint vendor-only">「提出」を押すと提出用のファイル(.json)を保存します。電子印があれば、そのファイルを雄電社の担当者宛のメールに添付して送ってください(電子印がなければ印刷して押印のうえ郵送)。「保存」はブラウザ内に自動保存します。「ファイルに保存」は任意のフォルダにファイルとして保存し、「ファイルを開く」でそのファイルを読み込めます。「印刷 / PDF出力」を押すと印刷ダイアログが開きます。出力先で「PDFに保存」を選ぶとPDFが作成できます。プレビュー上の文字位置は実物用紙との微調整が必要な場合があります。</p>
+  <p class="hint staff-only">業者から届いた請求書のデータ(.yinv、以前のものは .json)を「ファイルを開く」で開き(画面にドラッグ＆ドロップしても開けます)、左の「工事査定欄」「査定内訳」に金額を入れてください。業者が入力した欄は変更できません。「ファイルに保存」で査定を入れたデータを保存でき、「印刷 / PDF出力」で査定入りの請求書を印刷できます。</p>
+  <p class="hint vendor-only">「提出」を押すと提出用のファイル(.yinv)を保存します。電子印があれば、そのファイルを雄電社の担当者宛のメールに添付して送ってください(電子印がなければ印刷して押印のうえ郵送)。「保存」はブラウザ内に自動保存します。「ファイルに保存」は任意のフォルダにファイルとして保存し、「ファイルを開く」または画面へのドラッグ＆ドロップでそのファイルを読み込めます(以前の .json も開けます)。「印刷 / PDF出力」を押すと印刷ダイアログが開きます。出力先で「PDFに保存」を選ぶとPDFが作成できます。プレビュー上の文字位置は実物用紙との微調整が必要な場合があります。</p>
 </div>
 
 <div class="layout">
@@ -1005,8 +1005,8 @@ const PORTRAIT_BLOCKS = [
 // 配布用は tools/build_bundle.py が data-app を書き換えて作る。開発中は「?app=staff」を付けて開くと社員用になる。
 // バージョンは更新して配布するたびに書き換える(業者用は配布ファイル名の _v1 と同じ、社員用は更新日)
 const APP_INFO = {
-  vendor: { title: "雄電社指定請求書", version: "v1", storageKey: "invoiceApp.draft.yudensha" },
-  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.07.3", storageKey: "invoiceApp.draft.staff" }
+  vendor: { title: "雄電社指定請求書", version: "v2", storageKey: "invoiceApp.draft.yudensha" },
+  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.07.4", storageKey: "invoiceApp.draft.staff" }
 };
 const APP_MODE = (() => {
   if (document.body.dataset.bundled !== "1") {
@@ -1923,8 +1923,13 @@ function baseFileName() {
   return ["請求書", ...parts].join("_") + (IS_STAFF ? "_査定" : "");
 }
 
+// 保存するファイルは請求書専用の拡張子(.yinv)。中身はJSONのまま。
+// .json のままだと、社員PCの他のJSONまで社員用アプリに関連付いてしまうため(2026-12-07 v2)
+const INVOICE_EXT = ".yinv";
+const INVOICE_MIME = "application/x-yudensha-invoice";
+
 function suggestedFileName() {
-  return baseFileName() + ".json";
+  return baseFileName() + INVOICE_EXT;
 }
 
 // 保存できたら true(保存先を選ぶ画面で取り消したときや失敗したときは false)
@@ -1937,7 +1942,7 @@ async function saveToFile() {
     try {
       const handle = await window.showSaveFilePicker({
         suggestedName: suggestedFileName(),
-        types: [{ description: "請求書データ", accept: { "application/json": [".json"] } }]
+        types: [{ description: "請求書データ", accept: { [INVOICE_MIME]: [INVOICE_EXT] } }]
       });
       const writable = await handle.createWritable();
       await writable.write(json);
@@ -1949,7 +1954,7 @@ async function saveToFile() {
     }
   }
 
-  const blob = new Blob([json], { type: "application/json" });
+  const blob = new Blob([json], { type: INVOICE_MIME });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -1969,7 +1974,7 @@ async function submitInvoice() {
   if (total < 0 && !confirm(`請求金額が ${yen(total)} 円(マイナス)になっています。\n出来高(納入)額・既支払額などを確認してください。\n\nこのまま提出しますか?`)) return;
   if (!(await saveToFile())) return;
   alert(stampDataUrl
-    ? "提出用のファイルを保存しました。\n保存したファイル(.json)を、雄電社の担当者宛のメールに添付して送ってください。"
+    ? "提出用のファイルを保存しました。\n保存したファイル(.yinv)を、雄電社の担当者宛のメールに添付して送ってください。"
     : "提出用のファイルを保存しました。\n電子印がないため、「印刷 / PDF出力」で印刷し、社印を押印のうえ郵送してください。");
 }
 
@@ -2014,7 +2019,7 @@ async function openFromFile() {
     let file;
     try {
       const [handle] = await window.showOpenFilePicker({
-        types: [{ description: "請求書データ", accept: { "application/json": [".json"] } }]
+        types: [{ description: "請求書データ(.yinv / 以前の .json)", accept: { [INVOICE_MIME]: [INVOICE_EXT], "application/json": [".json"] } }]
       });
       file = await handle.getFile();
     } catch (err) {
