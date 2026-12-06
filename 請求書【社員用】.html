@@ -699,6 +699,37 @@ body.staff-app .satei-table {
   text-align: center;
   font-weight: bold;
 }
+/* 請求書データをドロップするときの表示 */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(31, 63, 143, 0.18);
+  pointer-events: none;
+}
+.drop-overlay[hidden] { display: none; }
+.drop-overlay-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 36px 56px;
+  border: 3px dashed #1f3f8f;
+  border-radius: 12px;
+  background: #fff;
+  color: #1f3f8f;
+  font-size: 26px;
+  font-weight: bold;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2);
+}
+.drop-overlay-box small {
+  font-size: 15px;
+  font-weight: normal;
+  color: #444;
+}
 </style>
 </head>
 <!-- data-app: vendor = 業者用(雄電社指定請求書) / staff = 社員用(査定欄を記入)。配布用は tools/build_bundle.py が書き換える -->
@@ -712,9 +743,9 @@ body.staff-app .satei-table {
     <button id="btnSave">保存</button>
     <button id="btnSaveFile">ファイルに保存</button>
     <!-- 提出: 今は「ファイルに保存」と同じ(将来の形は検討中) -->
-    <button id="btnSubmit" class="vendor-only" title="提出用のファイル(.json)を保存します">提出</button>
+    <button id="btnSubmit" class="vendor-only" title="提出用のファイル(.yinv)を保存します">提出</button>
     <button id="btnOpenFile">ファイルを開く</button>
-    <input type="file" id="fileInput" accept="application/json" style="display:none">
+    <input type="file" id="fileInput" accept=".yinv,.json,application/json" style="display:none">
     <button id="btnPrint">印刷 / PDF出力</button>
     <label class="orientation-select">帳票の向き
       <select id="orientation">
@@ -725,8 +756,8 @@ body.staff-app .satei-table {
   </div>
   <!-- 2026-12-07 青・赤の2枚つづりをやめ、青の1枚に(ユーザー指定)。用紙の色の選択はなくし、themeColor は保存データとの互換のため非表示で残す(常に青) -->
   <select id="themeColor" style="display:none"><option value="blue" selected>青</option></select>
-  <p class="hint staff-only">業者から届いた請求書のデータ(.json)を「ファイルを開く」で開き、左の「工事査定欄」「査定内訳」に金額を入れてください。業者が入力した欄は変更できません。「ファイルに保存」で査定を入れたデータを保存でき、「印刷 / PDF出力」で査定入りの請求書を印刷できます。</p>
-  <p class="hint vendor-only">「提出」を押すと提出用のファイル(.json)を保存します。電子印があれば、そのファイルを雄電社の担当者宛のメールに添付して送ってください(電子印がなければ印刷して押印のうえ郵送)。「保存」はブラウザ内に自動保存します。「ファイルに保存」は任意のフォルダにファイルとして保存し、「ファイルを開く」でそのファイルを読み込めます。「印刷 / PDF出力」を押すと印刷ダイアログが開きます。出力先で「PDFに保存」を選ぶとPDFが作成できます。プレビュー上の文字位置は実物用紙との微調整が必要な場合があります。</p>
+  <p class="hint staff-only">業者から届いた請求書のデータ(.yinv、以前のものは .json)を「ファイルを開く」で開き(画面にドラッグ＆ドロップしても開けます)、左の「工事査定欄」「査定内訳」に金額を入れてください。業者が入力した欄は変更できません。「ファイルに保存」で査定を入れたデータを保存でき、「印刷 / PDF出力」で査定入りの請求書を印刷できます。</p>
+  <p class="hint vendor-only">「提出」を押すと提出用のファイル(.yinv)を保存します。電子印があれば、そのファイルを雄電社の担当者宛のメールに添付して送ってください(電子印がなければ印刷して押印のうえ郵送)。「保存」はブラウザ内に自動保存します。「ファイルに保存」は任意のフォルダにファイルとして保存し、「ファイルを開く」または画面へのドラッグ＆ドロップでそのファイルを読み込めます(以前の .json も開けます)。「印刷 / PDF出力」を押すと印刷ダイアログが開きます。出力先で「PDFに保存」を選ぶとPDFが作成できます。プレビュー上の文字位置は実物用紙との微調整が必要な場合があります。</p>
 </div>
 
 <div class="layout">
@@ -903,6 +934,9 @@ body.staff-app .satei-table {
 </div>
 
 <!-- 著作権表示(画面のみ。印刷の帳票には出さない。見積書アプリと同じ) -->
+<div id="dropOverlay" class="drop-overlay no-print" hidden>
+  <div class="drop-overlay-box">ここにドロップして開く<small>請求書データ（.yinv / .json）</small></div>
+</div>
 <footer class="app-copyright no-print">Copyright (C) 2026 株式会社雄電社 All Rights Reserved.</footer>
 
 <!-- 帳票画像(script.js が src を読む。配布用の単一HTMLでは data URL に置き換わる) -->
@@ -971,8 +1005,8 @@ const PORTRAIT_BLOCKS = [
 // 配布用は tools/build_bundle.py が data-app を書き換えて作る。開発中は「?app=staff」を付けて開くと社員用になる。
 // バージョンは更新して配布するたびに書き換える(業者用は配布ファイル名の _v1 と同じ、社員用は更新日)
 const APP_INFO = {
-  vendor: { title: "雄電社指定請求書", version: "v1", storageKey: "invoiceApp.draft.yudensha" },
-  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.07.2", storageKey: "invoiceApp.draft.staff" }
+  vendor: { title: "雄電社指定請求書", version: "v2", storageKey: "invoiceApp.draft.yudensha" },
+  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.07.4", storageKey: "invoiceApp.draft.staff" }
 };
 const APP_MODE = (() => {
   if (document.body.dataset.bundled !== "1") {
@@ -1889,8 +1923,13 @@ function baseFileName() {
   return ["請求書", ...parts].join("_") + (IS_STAFF ? "_査定" : "");
 }
 
+// 保存するファイルは請求書専用の拡張子(.yinv)。中身はJSONのまま。
+// .json のままだと、社員PCの他のJSONまで社員用アプリに関連付いてしまうため(2026-12-07 v2)
+const INVOICE_EXT = ".yinv";
+const INVOICE_MIME = "application/x-yudensha-invoice";
+
 function suggestedFileName() {
-  return baseFileName() + ".json";
+  return baseFileName() + INVOICE_EXT;
 }
 
 // 保存できたら true(保存先を選ぶ画面で取り消したときや失敗したときは false)
@@ -1903,7 +1942,7 @@ async function saveToFile() {
     try {
       const handle = await window.showSaveFilePicker({
         suggestedName: suggestedFileName(),
-        types: [{ description: "請求書データ", accept: { "application/json": [".json"] } }]
+        types: [{ description: "請求書データ", accept: { [INVOICE_MIME]: [INVOICE_EXT] } }]
       });
       const writable = await handle.createWritable();
       await writable.write(json);
@@ -1915,7 +1954,7 @@ async function saveToFile() {
     }
   }
 
-  const blob = new Blob([json], { type: "application/json" });
+  const blob = new Blob([json], { type: INVOICE_MIME });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -1935,7 +1974,7 @@ async function submitInvoice() {
   if (total < 0 && !confirm(`請求金額が ${yen(total)} 円(マイナス)になっています。\n出来高(納入)額・既支払額などを確認してください。\n\nこのまま提出しますか?`)) return;
   if (!(await saveToFile())) return;
   alert(stampDataUrl
-    ? "提出用のファイルを保存しました。\n保存したファイル(.json)を、雄電社の担当者宛のメールに添付して送ってください。"
+    ? "提出用のファイルを保存しました。\n保存したファイル(.yinv)を、雄電社の担当者宛のメールに添付して送ってください。"
     : "提出用のファイルを保存しました。\n電子印がないため、「印刷 / PDF出力」で印刷し、社印を押印のうえ郵送してください。");
 }
 
@@ -1953,21 +1992,80 @@ function applyLoadedData(data) {
   saveDraft();
 }
 
+// 請求書データとして開けるファイルか（拡張子で判断）
+function isInvoiceFileName(name) {
+  return /\.(yinv|json)$/i.test(name || "");
+}
+
+// 請求書データを開く共通の処理（「ファイルを開く」・ドロップ・ダブルクリック起動）
+// 入力中の内容が置き換わるので、毎回確認を出す
+async function loadInvoiceFile(file) {
+  if (!file) return;
+  if (!isInvoiceFileName(file.name)) {
+    alert("開けるのは請求書データ（.yinv / .json）だけです。\n「" + file.name + "」は開けません。");
+    return;
+  }
+  if (!confirm("「" + file.name + "」を開きます。\n今入力している内容は置き換わります。よろしいですか？")) return;
+  try {
+    const text = await file.text();
+    applyLoadedData(JSON.parse(text));
+  } catch (err) {
+    alert("読み込みに失敗しました（請求書データではない可能性があります）: " + err.message);
+  }
+}
+
 async function openFromFile() {
   if (window.showOpenFilePicker) {
+    let file;
     try {
       const [handle] = await window.showOpenFilePicker({
-        types: [{ description: "請求書データ", accept: { "application/json": [".json"] } }]
+        types: [{ description: "請求書データ(.yinv / 以前の .json)", accept: { [INVOICE_MIME]: [INVOICE_EXT], "application/json": [".json"] } }]
       });
-      const file = await handle.getFile();
-      const text = await file.text();
-      applyLoadedData(JSON.parse(text));
+      file = await handle.getFile();
     } catch (err) {
       if (err.name !== "AbortError") alert("読み込みに失敗しました: " + err.message);
+      return;
     }
+    await loadInvoiceFile(file);
     return;
   }
   document.getElementById("fileInput").click();
+}
+
+// 画面のどこにでも請求書データをドロップして開けるようにする
+function setupFileDrop() {
+  const overlay = document.getElementById("dropOverlay");
+  let depth = 0;
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+  const hide = () => { depth = 0; overlay.hidden = true; };
+  window.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth++;
+    overlay.hidden = false;
+  });
+  window.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) overlay.hidden = true;
+  });
+  window.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();   // ブラウザがファイルを開いて画面が切り替わるのを防ぐ
+    hide();
+    const files = Array.from(e.dataTransfer.files || []);
+    if (!files.length) return;
+    if (files.length > 1) {
+      alert("ドロップできるのは請求書データ1つだけです。");
+      return;
+    }
+    loadInvoiceFile(files[0]);
+  });
 }
 
 function loadDraft() {
@@ -2108,11 +2206,10 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btnOpenFile").addEventListener("click", openFromFile);
   document.getElementById("fileInput").addEventListener("change", async (e) => {
     const file = e.target.files[0];
-    if (!file) return;
-    const text = await file.text();
-    applyLoadedData(JSON.parse(text));
     e.target.value = "";
+    await loadInvoiceFile(file);
   });
+  setupFileDrop();
   document.getElementById("btnPrint").addEventListener("click", () => {
     saveDraft();
     // 「PDFに保存」のときのファイル名になるよう、印刷の間だけページ名を変える
