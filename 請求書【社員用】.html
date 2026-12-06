@@ -731,6 +731,8 @@ body.staff-app .satei-table {
   color: #444;
 }
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f2937">
 </head>
 <!-- data-app: vendor = 業者用(雄電社指定請求書) / staff = 社員用(査定欄を記入)。配布用は tools/build_bundle.py が書き換える -->
 <body data-app="staff" data-bundled="1">
@@ -1006,7 +1008,7 @@ const PORTRAIT_BLOCKS = [
 // バージョンは更新して配布するたびに書き換える(業者用は配布ファイル名の _v1 と同じ、社員用は更新日)
 const APP_INFO = {
   vendor: { title: "雄電社指定請求書", version: "v2", storageKey: "invoiceApp.draft.yudensha" },
-  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.07.4", storageKey: "invoiceApp.draft.staff" }
+  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.07.5", storageKey: "invoiceApp.draft.staff" }
 };
 const APP_MODE = (() => {
   if (document.body.dataset.bundled !== "1") {
@@ -2032,6 +2034,22 @@ async function openFromFile() {
   document.getElementById("fileInput").click();
 }
 
+// 社員用(PWA としてインストールしたとき): .yinv をダブルクリックして起動されたら、そのファイルを開く。
+// manifest.webmanifest の file_handlers で .yinv をこのアプリに関連付けている(invoice-staff-app 側)。
+// launch_type は single-client なので、アプリを開いているときは今の画面にファイルが渡される(開く前に確認が出る)。
+function setupLaunchQueue() {
+  if (!IS_STAFF || !("launchQueue" in window)) return;
+  window.launchQueue.setConsumer(async (params) => {
+    if (!params.files || !params.files.length) return;
+    try {
+      const file = await params.files[0].getFile();
+      await loadInvoiceFile(file);
+    } catch (err) {
+      alert("ファイルを開けませんでした: " + err.message);
+    }
+  });
+}
+
 // 画面のどこにでも請求書データをドロップして開けるようにする
 function setupFileDrop() {
   const overlay = document.getElementById("dropOverlay");
@@ -2210,6 +2228,7 @@ document.addEventListener("DOMContentLoaded", () => {
     await loadInvoiceFile(file);
   });
   setupFileDrop();
+  setupLaunchQueue();
   document.getElementById("btnPrint").addEventListener("click", () => {
     saveDraft();
     // 「PDFに保存」のときのファイル名になるよう、印刷の間だけページ名を変える
@@ -2252,6 +2271,11 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 });
+</script>
+<script>
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
 </script>
 </body>
 </html>
