@@ -1008,7 +1008,7 @@ const PORTRAIT_BLOCKS = [
 // バージョンは更新して配布するたびに書き換える(業者用は配布ファイル名の _v1 と同じ、社員用は更新日)
 const APP_INFO = {
   vendor: { title: "雄電社指定請求書", version: "v2", storageKey: "invoiceApp.draft.yudensha" },
-  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.07.5", storageKey: "invoiceApp.draft.staff" }
+  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.07.6", storageKey: "invoiceApp.draft.staff" }
 };
 const APP_MODE = (() => {
   if (document.body.dataset.bundled !== "1") {
@@ -2109,9 +2109,12 @@ function loadDraft() {
   renderPreview();
 }
 
+// 今日の日付(パソコンの時計の日付、yyyy-mm-dd)。
+// toISOString() は UTC なので、日本時間の朝9時前だと前日になってしまう(2026-12-07 修正)
 function todayIso() {
   const d = new Date();
-  return d.toISOString().slice(0, 10);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 // プレビュー上の印影をドラッグして自由に動かす(マウス・タッチ・ペン)。ページの外には出さない
