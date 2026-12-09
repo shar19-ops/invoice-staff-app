@@ -894,13 +894,13 @@ body.staff-app .satei-table {
 
     <fieldset>
       <legend>契約工事請求内訳</legend>
-      <label>■電気工事契約額(円) <input type="number" id="contractAmount" min="0"></label>
+      <label>■電気工事契約額(円) <input type="text" inputmode="numeric" autocomplete="off" class="amount-input" id="contractAmount"></label>
       <div class="two-col">
         <label>消費税額① 税率(%) <input type="number" id="taxRate1" value="10" min="0" max="100"></label>
         <label class="readonly-field">消費税額① <span class="calc-value" id="calc_tax1">0</span></label>
       </div>
       <label class="readonly-field">注文金額(契約額+消費税額①) <span class="calc-value" id="calc_order">0</span></label>
-      <label>■電気工事出来高(納入)額(円) <input type="number" id="progressAmount" min="0"></label>
+      <label>■電気工事出来高(納入)額(円) <input type="text" inputmode="numeric" autocomplete="off" class="amount-input" id="progressAmount"></label>
       <div class="two-col">
         <label>電気工事同×(%) <select id="retainedRate">
           <option value="90">90%</option>
@@ -910,7 +910,7 @@ body.staff-app .satei-table {
         <label class="readonly-field">電気工事同内額 <span class="calc-value" id="calc_retained">0</span></label>
       </div>
       <p class="form-hint retained-hint">工事完成月:&nbsp;<b>労務費 → 95%内額</b>&nbsp;/&nbsp;<b>資材費 → 90%内額</b></p>
-      <label>■電気工事既支払額(円) <input type="number" id="paidAmount" min="0"></label>
+      <label>■電気工事既支払額(円) <input type="text" inputmode="numeric" autocomplete="off" class="amount-input" id="paidAmount"></label>
       <div class="two-col">
         <label>消費税既支払額② 税率(%・①と同じ) <input type="number" id="taxRate2" value="10" readonly></label>
         <label class="readonly-field">消費税既支払額② <span class="calc-value" id="calc_tax2">0</span></label>
@@ -1257,7 +1257,7 @@ function onOrientationChange(e) {
 }
 
 function num(id) {
-  const v = parseFloat(document.getElementById(id).value);
+  const v = parseFloat(getField(id)); // 金額の欄はカンマを外して読む
   return isNaN(v) ? 0 : v;
 }
 
@@ -1273,8 +1273,49 @@ function amtStr(n) {
   return n ? String(Math.round(n)) : "";
 }
 
+// ---- 金額の入力欄の桁区切り(2026-12-09 ユーザー指定) ----
+// 入力欄は type="text"(class="amount-input")にして、打っている間もカンマを付ける。
+// 値を読むとき(getField・明細の読み取り)はカンマを外すので、保存するデータは今までどおりカンマなしの数字。
+// 全角の数字も半角にする。小数を使う欄は data-decimal="1"(小数点は1つだけ残す)
+function amountRaw(text, allowDecimal) {
+  let t = String(text ?? "").replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[^0-9.]/g, "");
+  const dot = t.indexOf(".");
+  if (!allowDecimal) t = t.replace(/\./g, "");
+  else if (dot >= 0) t = t.slice(0, dot + 1) + t.slice(dot + 1).replace(/\./g, "");
+  return t;
+}
+function amountFormat(raw) {
+  raw = String(raw ?? "");
+  if (raw === "") return "";
+  const [intPart, decPart] = raw.split(".");
+  const grouped = (intPart || "").replace(/^0+(?=[0-9])/, "").replace(/\B(?=([0-9]{3})+(?![0-9]))/g, ",");
+  return decPart !== undefined ? (grouped || "0") + "." + decPart : grouped;
+}
+function isAmountInput(el) {
+  return !!(el && el.classList && el.classList.contains("amount-input"));
+}
+// 打つたびにカンマを付け直す。カーソルは、数字の数で同じ位置に戻す
+function attachAmountInput(el) {
+  if (!el || el.dataset.amountReady) return;
+  el.dataset.amountReady = "1";
+  const allowDecimal = el.dataset.decimal === "1";
+  el.addEventListener("input", () => {
+    const pos = el.selectionStart ?? el.value.length;
+    const before = amountRaw(el.value.slice(0, pos), allowDecimal).length;
+    el.value = amountFormat(amountRaw(el.value, allowDecimal));
+    let n = 0, p = 0;
+    while (p < el.value.length && n < before) { if (el.value[p] !== ",") n++; p++; }
+    try { el.setSelectionRange(p, p); } catch (e) { /* 選択できない欄は何もしない */ }
+  }, true); // ほかの input の処理(再計算・プレビュー)より先に整える
+}
+function setupAmountInputs(root) {
+  (root || document).querySelectorAll(".amount-input").forEach(attachAmountInput);
+}
+document.addEventListener("DOMContentLoaded", () => setupAmountInputs()); // 画面に最初からある金額の欄
+
 function getField(id) {
-  return document.getElementById(id).value;
+  const el = document.getElementById(id);
+  return isAmountInput(el) ? amountRaw(el.value, el.dataset.decimal === "1") : el.value;
 }
 
 // 事業所CD（2026-11-12 基幹系変更に伴い 010〜090 → 100〜700 に変更）。
@@ -1283,7 +1324,8 @@ const BRANCH_TYPE_RENAMED = { "本店|010": "本店|100", "横浜支店|030": "�
 
 function setField(id, value) {
   if (id === "branchType") value = BRANCH_TYPE_RENAMED[value] || value;
-  document.getElementById(id).value = value ?? "";
+  const el = document.getElementById(id);
+  el.value = isAmountInput(el) ? amountFormat(amountRaw(value, el.dataset.decimal === "1")) : (value ?? "");
 }
 
 function splitDate(iso) {
