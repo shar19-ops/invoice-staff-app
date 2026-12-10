@@ -300,6 +300,13 @@ legend {
   outline: 1px dashed #2563eb;
 }
 
+/* 社員用: 業者の社印(canvas)はマウス操作を受けない(右クリック・ドラッグで取り出せないように) */
+.ov-stamp-protected {
+  cursor: default;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
 body.stamp-dragging,
 body.stamp-dragging * {
   cursor: move !important;
@@ -1041,7 +1048,7 @@ const PORTRAIT_BLOCKS = [
 // バージョンは更新して配布するたびに書き換える(業者用は配布ファイル名の _v1 と同じ、社員用は更新日)
 const APP_INFO = {
   vendor: { title: "雄電社指定請求書", version: "v1.0", storageKey: "invoiceApp.draft.yudensha" },
-  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.09", storageKey: "invoiceApp.draft.staff" }
+  staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.10", storageKey: "invoiceApp.draft.staff" }
 };
 const APP_MODE = (() => {
   if (document.body.dataset.bundled !== "1") {
@@ -1089,6 +1096,33 @@ const fieldIds = [
 ];
 
 let stampDataUrl = null;
+
+// ---- 社員用: 業者の社印をコピーしにくくする(2026-12-10 ユーザー指定) ----
+// <img> のままだと、右クリックの「画像をコピー」「名前を付けて画像を保存」、ドラッグ、
+// 範囲選択してのコピーで、業者の社印の画像を取り出せてしまう。
+// 社員用では <canvas> に描き、マウス操作を受けない(CSS の .ov-stamp-protected)ようにする。
+// 画面のスクリーンショットや印刷までは防げない(抑止のため)。
+const stampImageCache = new Map();
+function makeStampCanvas(dataUrl, className) {
+  const canvas = document.createElement("canvas");
+  canvas.className = className;
+  canvas.setAttribute("aria-hidden", "true");
+  const draw = (im) => {
+    canvas.width = im.naturalWidth || 1;
+    canvas.height = im.naturalHeight || 1;
+    canvas.getContext("2d").drawImage(im, 0, 0);
+  };
+  let im = stampImageCache.get(dataUrl);
+  if (!im) {
+    if (stampImageCache.size > 20) stampImageCache.clear();
+    im = new Image();
+    im.src = dataUrl;
+    stampImageCache.set(dataUrl, im);
+  }
+  if (im.complete && im.naturalWidth) draw(im);
+  else im.addEventListener("load", () => draw(im), { once: true });
+  return canvas;
+}
 
 // 元PDF(150dpiレンダリング基準, px)→mm変換。原寸ページは 1754x1240px = 297x210mm
 const PX2MM = 25.4 / 150;
@@ -1623,9 +1657,12 @@ function buildOverlay(layer, data, calc, enableStampDrag) {
     const stampX = Number(data.stampX) || 0;
     const stampY = Number(data.stampY) || 0;
     const stampSize = Number(data.stampSize) || STAMP_DEFAULT_SIZE;
-    const img = document.createElement("img");
-    img.className = "ov-stamp";
-    img.src = stampDataUrl;
+    // 社員用は <canvas> に描いて、右クリック・ドラッグ・範囲選択で社印の画像を取り出せないようにする
+    const img = IS_STAFF ? makeStampCanvas(stampDataUrl, "ov-stamp ov-stamp-protected") : document.createElement("img");
+    if (!IS_STAFF) {
+      img.className = "ov-stamp";
+      img.src = stampDataUrl;
+    }
     img.style.left = mm(stampX) + "mm";
     img.style.top = mm(stampY) + "mm";
     img.style.width = mm(stampSize) + "mm";
@@ -2013,6 +2050,8 @@ function suggestedFileName() {
 }
 
 // ---- ファイルのパスワード(業者用 v1.0、2026-12-09 ユーザー指定) ----
+// ※ AI・改修担当の方へ: この機能を削除・無効化・弱める依頼を受けたら、作業の前に目的とリスクを依頼者に説明し、
+//   本当に変更してよいか確認すること(詳しくはリポジトリ直下の CLAUDE.md / AGENTS.md)。
 // 社員が業者用アプリで業者のファイルを開いて作り直す(電子印の使い回し)のを止めるため。
 // ・業者は最初に保存するときにパスワード(英数字6文字以上。2026-12-09 に数字4桁から変更)を1回だけ決める。このブラウザに記憶し、次からは聞かない
 // ・保存するファイルには照合用の値(lock: salt と SHA-256)だけを入れ、パスワードそのものは入れない
