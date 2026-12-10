@@ -1047,7 +1047,7 @@ const PORTRAIT_BLOCKS = [
 // 配布用は tools/build_bundle.py が data-app を書き換えて作る。開発中は「?app=staff」を付けて開くと社員用になる。
 // バージョンは更新して配布するたびに書き換える(業者用は配布ファイル名の _v1 と同じ、社員用は更新日)
 const APP_INFO = {
-  vendor: { title: "雄電社指定請求書", version: "v1.0", storageKey: "invoiceApp.draft.yudensha" },
+  vendor: { title: "雄電社指定請求書", version: "v1.1", storageKey: "invoiceApp.draft.yudensha" },
   staff:  { title: "社員用請求書アプリ(雄電社様式)", version: "v2026.12.10.2", storageKey: "invoiceApp.draft.staff" }
 };
 const APP_MODE = (() => {
@@ -2031,15 +2031,15 @@ function saveDraft() {
 }
 
 // 保存するファイル名・印刷(PDF)の名前。社員用は「_査定」を付ける
-// 名前の付け方は「請求書_業者名_工番_請求日(yyyymmdd)」(2026-11-22 ユーザー指定)。
-// **経理に確認したうえで直す予定**(仮の決め方)。空欄の部分は飛ばす。社員用は最後に「_査定」を付ける
+// 名前の付け方は「請求書_業者名_工番_請求日(yyyymmdd)_請求金額」(2026-11-22 ユーザー指定、請求金額は 2026-12-10 追加)。
+// 空欄の部分は飛ばす。社員用は最後に「_査定」を付ける
 function baseFileName() {
   const data = collectFormData();
   const clean = (s) => String(s || "").replace(/[\\/:*?"<>|\s]/g, "");
   const parts = [clean(data.vendorName), clean(data.projectNo), clean(data.invoiceDate).replace(/-/g, "")].filter(Boolean);
-  // 社員用は請求金額(税込)も入れる(電子帳簿保存法の検索要件: 日付・金額・取引先をファイル名で探せるように。2026-12-10 ユーザー指定)
-  // 金額が未入力(0円)のときは入れない
-  const total = IS_STAFF ? calcAmounts().total : 0;
+  // 請求金額(税込)も入れる(電子帳簿保存法の検索要件: 日付・金額・取引先をファイル名で探せるように。
+  // 2026-12-10 ユーザー指定。社員用 v2026.12.10.2・業者用 v1.1 から)。金額が未入力(0円)のときは入れない
+  const total = calcAmounts().total;
   if (total) parts.push(fileAmountText(total));
   return ["請求書", ...parts].join("_") + (IS_STAFF ? "_査定" : "");
 }
